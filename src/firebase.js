@@ -13,7 +13,10 @@ export async function firebaseApp() {
     }
     return app;
   })();
-  return appPromise;
+  // A failed start (for example, a dropped connection) must not block every later attempt.
+  const started = appPromise;
+  started.catch(() => { if (appPromise === started) appPromise = undefined; });
+  return started;
 }
 export async function signIn() {
   if (config.demo) return { demo: true };
