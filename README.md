@@ -69,7 +69,7 @@ When the optional private config is absent, Vite serves or emits an empty config
 
 ## Try CaseTwin (judge walkthrough)
 
-Open **[URL]** in Chrome, then follow these steps:
+Open **https://casetwin-2b002.web.app** in Chrome, then follow these steps:
 
 1. Choose **Analyze on this device** and wait for four condition candidates with confidence values (about 12 seconds on the tested device).
 2. Create the synthetic reproduction and confirm Row 3 reports `DUPLICATE_KEY`, `customer_id`, and `r17`.
