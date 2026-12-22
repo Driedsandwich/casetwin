@@ -176,6 +176,8 @@ export async function action(name) {
     state.original = C.validate(state.source); state.syntheticReport = C.validate(state.synthetic.data); state.approved = false; state.cloudApproved = false; state.report = null; state.notice = matched() ? 'sameFailure' : 'mismatchDetail';
   } else if (name === 'review') {
     if (!matched()) return;
+    // An analysis still running would replace the data under review when it finished.
+    aiRevision++; if (['preparing', 'analyzing'].includes(state.aiStatus)) state.aiStatus = 'manual';
     state.view = 'review'; state.approved = false; state.cloudApproved = false; state.notice = '';
     if (config.demo && !state.report) state.report = demoReport(state.synthetic, state.lang);
   } else if (name === 'back') {

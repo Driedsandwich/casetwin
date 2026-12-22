@@ -10,7 +10,7 @@ test('Firestore saves replace the signed-in owner’s latest document', async t 
   globalThis.testSetDoc = (...args) => { writes.push(args); };
   const firebaseURL = new URL('../src/firebase.js', import.meta.url).href;
   const modules = {
-    'firebase/app': 'export const initializeApp = () => "test-app";',
+    'firebase/app': 'export const initializeApp = () => { if (globalThis.testStartFails) throw new Error("offline"); return "test-app"; };',
     'firebase/app-check': 'export class ReCaptchaEnterpriseProvider {} export const initializeAppCheck = () => {};',
     'firebase/auth': 'export const getAuth = () => ({ currentUser: { uid: "signed-in-user" } });',
     'firebase/firestore/lite': `
@@ -37,9 +37,14 @@ test('Firestore saves replace the signed-in owner’s latest document', async t 
     hooks.deregister();
     delete globalThis.CASETWIN_CONFIG;
     delete globalThis.testSetDoc;
+    delete globalThis.testStartFails;
   });
 
-  const { saveBundle } = await import('../src/firebase.js');
+  const { firebaseApp, saveBundle } = await import('../src/firebase.js');
+  globalThis.testStartFails = true;
+  await assert.rejects(firebaseApp(), /offline/);
+  globalThis.testStartFails = false;
+  assert.equal(await firebaseApp(), 'test-app', 'a failed start is retried');
   const first = demoBundle();
   const second = { ...first, report: { ...first.report, text: 'Replacement draft' } };
   for (const bundle of [first, second]) {
