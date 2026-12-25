@@ -30,7 +30,7 @@ The single executable feature policy table is [`src/inference-policy.js`](src/in
 | Feature | Allowed input | Enforced mode | Meaning / 日本語訳 |
 | --- | --- | --- | --- |
 | Failure-condition candidates | Private original summary: column names, inferred types, problem shape and check states | `ONLY_ON_DEVICE` | Device only with no cloud retry / 端末だけで推論 |
-| Developer report draft | Fictional repro CSV, static importer validation code and fingerprint | `ONLY_IN_CLOUD` | Cloud only / 雲だけで推論 |
+| Developer report draft | Fictional repro CSV, static importer validation code, fingerprint and row labels for the fictional rows | `ONLY_IN_CLOUD` | Cloud only / 雲だけで推論 |
 | Shorter and clearer report | Existing draft text only | `PREFER_ON_DEVICE` | Prefer the device and use the cloud when unavailable / 端末を優先して利用できなければ雲へ |
 
 All real inference uses **`firebase/ai` from exactly `firebase@13.4.0`**. No direct model API, direct browser model inference, or third-party model endpoint is used. The installed SDK's declarations and implementation were inspected locally, without web research. `getGenerativeModel` uses `HybridParams.mode`, optional `inCloudParams`, and `initializeDeviceModel()` for candidates.
@@ -91,7 +91,7 @@ On November 27, 2026, the build was deployed to Firebase Hosting at https://case
 
 [`src/core.js`](src/core.js) is the prototype's core script extracted verbatim. Its CSV parser, deterministic generator, four validation checks and fingerprint comparison are unchanged. A test compares the source with `prototype/index.html`.
 
-[`createCloudPayload`](src/sharing.js) is the only cloud-input factory. It accepts synthetic data and returns exactly fictional CSV content and encoding, importer code and a known fingerprint. It checks the repro against the deterministic generator's output format, including collision salts and invalid UTF-8 bytes. Arbitrary source headers cannot become cloud fingerprint fields. Report calls never receive the original file, its filename, its cell values, original row numbers or local AI notes.
+[`createCloudPayload`](src/sharing.js) is the only cloud-input factory. It accepts synthetic data and returns exactly fictional CSV content and encoding, importer code, a known fingerprint, and row labels for the fictional rows (all rows, the failing row and related rows). It checks the repro against the deterministic generator's output format, including collision salts and invalid UTF-8 bytes. Arbitrary source headers cannot become cloud fingerprint fields. Report calls never receive the original file, its filename, its cell values, original row numbers or local AI notes.
 
 The approved export includes `schemaVersion`, `approved`, `synthetic`, `importerCode`, `fingerprint`, `validation`, `report` and `createdAt`. Validation summaries are reconstructed from the matching synthetic checks; they omit original row numbers and raw logs. Invalid UTF-8 reproductions are Base64 encoded to preserve exact bytes. Decode that field before testing the importer. The exported `importerCode` can be saved as `importer-r17.cjs`; it exports `readBytes` and `validate` for Node.
 
@@ -143,7 +143,7 @@ npm run preview
 - A matching failure fingerprint can have a different root cause. Cloud reports are hypotheses requiring developer review. Model outputs do not generate the CSV or determine validation success.
 - Chrome 158 actual on-device and cloud inference plus the synthetic reproduction and sharing boundary were verified as detailed above. Google sign-in, App Check token acceptance, and Firestore rule enforcement beyond the exercised project setup are **not verified**. Node DOM tests do not establish visual correctness.
 - The initial npm installation reported five high-severity dependency findings. Zod was updated to the MCP-supported 4.x line and the Node-side `@grpc/grpc-js` dependency was overridden to the patched 1.14.x-or-later 1.x line while preserving Firebase 13.4.0. The final npm installation audit reported **0 vulnerabilities**. The browser app uses Firestore Lite; the Node Firestore backend is not used by MCP.
-- No web search, browser automation, external app write, message, deployment, git commit, YouTube fetch or X fetch was performed. Only npm installation used external network access.
+- The deployment and the checks against a real Firebase project are described under [Live Firebase verification](#live-firebase-verification).
 
 ## License
 
