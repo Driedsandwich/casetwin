@@ -1,7 +1,7 @@
 // The single executable feature policy table. Every model is constructed from this table.
 export const FEATURES = Object.freeze({
   candidates: Object.freeze({ mode: 'ONLY_ON_DEVICE', inputs: Object.freeze(['originalSummary']), private: true }),
-  draft: Object.freeze({ mode: 'ONLY_IN_CLOUD', inputs: Object.freeze(['synthetic', 'importerCode', 'fingerprint']), private: false }),
+  draft: Object.freeze({ mode: 'ONLY_IN_CLOUD', inputs: Object.freeze(['synthetic', 'importerCode', 'fingerprint', 'syntheticRows']), private: false }),
   rewrite: Object.freeze({ mode: 'PREFER_ON_DEVICE', inputs: Object.freeze(['draft']), private: false })
 });
 const originalInputs = new Set(['originalCSV', 'originalSummary', 'originalRows', 'originalValues', 'originalFilename', 'originalRowNumbers']);
@@ -9,7 +9,7 @@ export function assertPolicy(table = FEATURES) {
   for (const [name, rule] of Object.entries(table)) {
     if (!['ONLY_ON_DEVICE', 'ONLY_IN_CLOUD', 'PREFER_ON_DEVICE'].includes(rule.mode)) throw new Error(`INVALID_MODE:${name}`);
     if ((rule.private || rule.inputs.some(input => originalInputs.has(input) || /^original/i.test(input))) && rule.mode !== 'ONLY_ON_DEVICE') throw new Error(`PRIVATE_INPUT_MODE:${name}`);
-    if (rule.inputs.some(input => !originalInputs.has(input) && !['synthetic', 'importerCode', 'fingerprint', 'draft'].includes(input))) throw new Error(`UNKNOWN_INPUT:${name}`);
+    if (rule.inputs.some(input => !originalInputs.has(input) && !['synthetic', 'importerCode', 'fingerprint', 'syntheticRows', 'draft'].includes(input))) throw new Error(`UNKNOWN_INPUT:${name}`);
   }
   if (table.candidates?.mode !== 'ONLY_ON_DEVICE' || table.draft?.mode !== 'ONLY_IN_CLOUD' || table.rewrite?.mode !== 'PREFER_ON_DEVICE') throw new Error('FEATURE_MODE');
   return true;
