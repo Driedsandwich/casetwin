@@ -2,7 +2,7 @@
 
 CaseTwin helps a support agent investigate “only this CSV fails to import” without uploading the customer file. A local model suggests a failure condition. Deterministic JavaScript builds a three-row fictional reproduction, runs both inputs through the same importer validator, and compares error kind, field, condition and validator version. A developer receives a reviewed synthetic bundle instead of customer data.
 
-The C3 interface follows the supplied evidence and handoff designs. English is the default; **EN / 日本語** preserves the working data. Only Japanese displays the prototype guidance banner. `prototype/` remains unchanged. `DESIGN.md` records the visual specification.
+English is the default; **EN / 日本語** preserves the working data. Only Japanese displays the prototype guidance banner. `prototype/` remains unchanged. `DESIGN.md` records the visual specification.
 
 ## Run locally
 
