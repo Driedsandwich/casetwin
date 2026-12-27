@@ -48,6 +48,7 @@ function provenance(response, feature) {
   if (!['on_device', 'in_cloud'].includes(source)) throw new Error('UNKNOWN_INFERENCE_SOURCE');
   if (feature === 'candidates' && source !== 'on_device') throw new Error('LOCAL_SOURCE_REQUIRED');
   if (feature === 'draft' && source !== 'in_cloud') throw new Error('CLOUD_SOURCE_REQUIRED');
+  if (source === 'in_cloud' && response.candidates?.[0]?.finishReason === 'MAX_TOKENS') throw new Error('MODEL_OUTPUT_LIMIT');
   const text = response.text().trim();
   if (!text || text.length > 20000) throw new Error('INVALID_MODEL_TEXT');
   return { text, inferenceSource: source, simulated: false };
