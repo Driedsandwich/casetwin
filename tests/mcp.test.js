@@ -40,6 +40,25 @@ test('MCP refuses unapproved bundles private fields and forged customer CSV', as
 test('MCP production mode fails closed without an approved export', async () => {
   await assert.rejects(callTool('get_repro', { demo: false }));
 });
+test('MCP accepts reordered keys in an approved JSON export', async t => {
+  const directory = await mkdtemp(join(tmpdir(), 'casetwin-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const bundlePath = join(directory, 'bundle.json');
+  const bundle = demoBundle();
+  const sortKeys = (_, value) => value && typeof value === 'object' && !Array.isArray(value)
+    ? Object.fromEntries(Object.keys(value).sort().map(key => [key, value[key]]))
+    : value;
+  for (const key of ['fingerprint', 'validation']) {
+    await t.test(`Reordering ${key} preserves the handoff`, async () => {
+      const reordered = JSON.stringify(bundle[key], sortKeys);
+      assert.notEqual(reordered, JSON.stringify(bundle[key]));
+      await writeFile(bundlePath, JSON.stringify({ ...bundle, [key]: JSON.parse(reordered) }));
+      assert.deepEqual(await callTool('get_validation_report', { demo: false, bundlePath }), {
+        fingerprint: bundle.fingerprint, validation: bundle.validation
+      });
+    });
+  }
+});
 test('MCP stdio handshake lists and runs all three tools without inference', async () => {
   const transport = new StdioClientTransport({ command: process.execPath, args: ['mcp/server.js', '--demo'], cwd: process.cwd(), stderr: 'pipe' });
   const client = new Client({ name: 'test', version: '1' });

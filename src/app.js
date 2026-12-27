@@ -9,6 +9,7 @@ const sample = C.makeSample();
 export const state = { lang: 'en', source: sample, filename: 'fictional-demo.csv', original: C.validate(sample), synthetic: null, syntheticReport: null, condition: '', view: 'main', approved: false, cloudApproved: false, report: null, candidates: [], aiStatus: 'idle', aiReason: null, inferenceSource: null, progress: null, notice: '', work: '', signedIn: false };
 let revision = 0, aiRevision = 0, fileRevision = 0;
 let firstLocalCall = true;
+let signedInUid = null;
 const t = key => translate(state.lang, key);
 export const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
 const icon = name => `<svg class="icon" aria-hidden="true"><use href="#i-${name}"></use></svg>`;
@@ -104,7 +105,7 @@ export function render() {
   ${state.lang === 'ja' ? `<aside class="guide">${t('guide')}</aside>` : ''}
   <main class="shell"><div class="page-heading"><div><div class="eyebrow">${review ? 'REVIEW / HANDOFF' : t('step')}</div><h1 tabindex="-1">${t(review ? 'reviewHeadline' : 'headline')}</h1><p class="subheading">${t(review ? 'reviewSubheading' : 'subheading')}</p></div></div>
   <div class="environment"><div class="boundary"><span>${icon('laptop')}<strong>LOCAL</strong> · ${t('localBoundary')}</span><span>${icon('cloud')}<strong>CLOUD</strong> · ${t('cloudBoundary')}</span></div></div>
-  ${state.work || (state.notice && !['sameFailure', 'mismatchDetail'].includes(state.notice)) ? `<div class="toast ${['tooLarge', 'readError', 'cloudError'].includes(state.notice) ? 'error' : ''}" role="status">${esc(t(state.work || state.notice))}</div>` : ''}
+  ${state.work || (state.notice && !['sameFailure', 'mismatchDetail'].includes(state.notice)) ? `<div class="toast ${['tooLarge', 'readError', 'cloudError', 'modelOutputLimit'].includes(state.notice) ? 'error' : ''}" role="status">${esc(t(state.work || state.notice))}</div>` : ''}
   <div class="workspace ${review ? 'review-grid' : 'evidence-grid'}"><div class="side-stack">${originalPanel()}${review ? validationPanel() : candidatesPanel()}</div>${review ? fingerprintPanel() : `<div class="evidence-center">${fingerprintPanel()}${actions()}</div>`}<div class="side-stack">${syntheticPanel()}${review ? '' : generatorPanel()}</div></div>${review ? transfer() + reviewActions() : ''}</main><footer class="footer"><span>${icon('lock')}${t('privacyFooter')}</span><span>${t('scopeFooter')}</span><a href="/THIRD_PARTY_NOTICES.txt">Third-party notices</a></footer>`;
   if (review && state.report) renderReportText(document.querySelector('.report-text'), state.report.text);
 }
@@ -196,7 +197,10 @@ export async function action(name) {
       const { draftReport, rewriteReport } = await import('./ai.js');
       const report = drafting ? await draftReport(state.synthetic, language) : await rewriteReport(state.report, language);
       if (token === revision) { state.report = report; state.notice = 'draftChanged'; }
-    } catch (error) { state.notice = drafting && error?.message === 'CLOUD_DRAFT_LIMIT' ? 'cloudDraftLimit' : 'cloudError'; }
+    } catch (error) {
+      if (error?.message === 'MODEL_OUTPUT_LIMIT') state.notice = 'modelOutputLimit';
+      else state.notice = drafting && error?.message === 'CLOUD_DRAFT_LIMIT' ? 'cloudDraftLimit' : 'cloudError';
+    }
     finally { state.work = ''; }
   } else if (name === 'preview') { if (!state.approved || !matched()) return; showPreview(); return;
   } else if (name === 'export') {
@@ -207,14 +211,21 @@ export async function action(name) {
   } else if (name === 'save') {
     if (!state.approved || !matched() || (!config.demo && !state.signedIn)) return;
     const bundle = approvedBundle(); state.work = 'save'; refresh();
-    try { const { saveBundle } = await import('./firebase.js'); const result = await saveBundle(bundle); state.notice = result.simulated ? 'demoSaved' : 'saved'; }
-    catch { state.notice = 'cloudError'; } finally { state.work = ''; }
+    try { const { saveBundle } = await import('./firebase.js'); const result = await saveBundle(bundle, signedInUid); state.notice = result.simulated ? 'demoSaved' : 'saved'; }
+    catch (error) {
+      if (error?.message === 'SAVE_ACCOUNT_CHANGED') {
+        signedInUid = null; state.signedIn = false; state.notice = 'saveAccountChanged';
+      } else state.notice = 'cloudError';
+    } finally { state.work = ''; }
   } else if (name === 'sign-in' || name === 'sign-out') {
     state.work = name === 'sign-in' ? 'signIn' : 'signOut'; refresh();
     try {
       const auth = await import('./firebase.js');
-      if (name === 'sign-in') { const result = await auth.signIn(); state.signedIn = result.demo || result.signedIn; state.notice = result.demo ? 'demoSignIn' : 'signedIn'; }
-      else { await auth.signOut(); state.signedIn = false; state.notice = 'signedOut'; }
+      if (name === 'sign-in') {
+        const result = await auth.signIn();
+        signedInUid = result.uid ?? null;
+        state.signedIn = result.demo || Boolean(signedInUid); state.notice = result.demo ? 'demoSignIn' : 'signedIn';
+      } else { await auth.signOut(); signedInUid = null; state.signedIn = false; state.notice = 'signedOut'; }
     } catch { state.notice = 'cloudError'; }
     finally { state.work = ''; if (document.getElementById('settings-dialog').open) openSettings(); }
   }

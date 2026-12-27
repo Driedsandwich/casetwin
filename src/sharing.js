@@ -7,6 +7,7 @@ const kinds = {
   INVALID_ENCODING: ['*', 'invalid_utf8']
 };
 const clone = value => JSON.parse(JSON.stringify(value));
+const sameFields = (value, expected) => Object.entries(expected).every(([key, entry]) => value[key] === entry);
 function exactKeys(value, keys) {
   if (!value || typeof value !== 'object' || Array.isArray(value) || Object.keys(value).sort().join('|') !== [...keys].sort().join('|')) throw new Error('UNSAFE_BUNDLE_SCHEMA');
 }
@@ -87,7 +88,7 @@ export function validateShareBundle(bundle) {
   const synthetic = syntheticFromFile(bundle.synthetic);
   const result = C.validate(synthetic.data);
   const expected = { ...result.fingerprint, version: result.version };
-  if (JSON.stringify(bundle.fingerprint) !== JSON.stringify(expected)) throw new Error('FINGERPRINT_MISMATCH');
+  if (!sameFields(bundle.fingerprint, expected)) throw new Error('FINGERPRINT_MISMATCH');
   if (bundle.importerCode !== C.importerCode()) throw new Error('UNTRUSTED_IMPORTER');
   exactKeys(bundle.validation, ['matched', 'original', 'synthetic']);
   if (bundle.validation.matched !== true) throw new Error('FINGERPRINT_MISMATCH');
@@ -96,7 +97,8 @@ export function validateShareBundle(bundle) {
     exactKeys(report, ['ok', 'version', 'fingerprint', 'checks']);
     exactKeys(report.fingerprint, ['kind', 'field', 'condition']);
     exactKeys(report.checks, ['encoding', 'required', 'newline', 'duplicate']);
-    if (JSON.stringify(report) !== JSON.stringify(C.safeReport(result))) throw new Error('UNSAFE_VALIDATION');
+    if (report.ok !== result.ok || report.version !== result.version
+      || !sameFields(report.fingerprint, result.fingerprint) || !sameFields(report.checks, result.checks)) throw new Error('UNSAFE_VALIDATION');
   }
   exactKeys(bundle.report, ['text', 'inferenceSource', 'simulated']);
   if (typeof bundle.report.text !== 'string' || bundle.report.text.length > 20000 || !bundle.report.text.trim()) throw new Error('INVALID_REPORT');

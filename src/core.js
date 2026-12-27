@@ -122,4 +122,8 @@ const CaseTwinCore = (() => {
   return { VERSION, REQUIRED, encodeCSV, parseCSV, readBytes, readText, validate, fingerprintsMatch, makeSample, generateSynthetic, safeReport, importerCode, buildBundle };
 })();
 
+if (typeof __CASETWIN_IMPORTER_CODE__ !== 'undefined') {
+  CaseTwinCore.importerCode = () => __CASETWIN_IMPORTER_CODE__;
+}
+
 export default CaseTwinCore;

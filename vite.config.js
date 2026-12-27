@@ -2,9 +2,13 @@ import { defineConfig } from 'vite';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { thirdPartyNotices } from './build/third-party-notices.js';
+// Load the original source through Node so the config bundler cannot rewrite it.
+const { default: C } = await import(new URL('./src/core.js', import.meta.url).href);
 // Missing optional private settings are served as an empty script in Demo mode.
 const emptyConfig = '/* No private Firebase configuration. CaseTwin uses Demo mode. */\n';
 export default defineConfig({
+  // Capture the standalone r17 source before Vite renames browser-side functions.
+  define: { __CASETWIN_IMPORTER_CODE__: JSON.stringify(C.importerCode()) },
   plugins: [{
     name: 'optional-private-config',
     configureServer(server) {

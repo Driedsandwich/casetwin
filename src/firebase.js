@@ -22,23 +22,24 @@ export async function signIn() {
   if (config.demo) return { demo: true };
   const { getAuth, GoogleAuthProvider, signInWithPopup } = await import('firebase/auth');
   const result = await signInWithPopup(getAuth(await firebaseApp()), new GoogleAuthProvider());
-  return { demo: false, signedIn: Boolean(result.user) };
+  return { demo: false, signedIn: Boolean(result.user), uid: result.user?.uid ?? null };
 }
 export async function signOut() {
   if (config.demo) return;
   const { getAuth, signOut: endSession } = await import('firebase/auth');
   await endSession(getAuth(await firebaseApp()));
 }
-export async function saveBundle(bundle) {
+export async function saveBundle(bundle, expectedUid) {
   const { validateShareBundle } = await import('./sharing.js');
   const safe = validateShareBundle(bundle);
   if (config.demo) return { simulated: true, id: 'demo' };
   const app = await firebaseApp();
   const { getAuth } = await import('firebase/auth');
-  const user = getAuth(app).currentUser;
-  if (!user) throw new Error('SIGN_IN_REQUIRED');
   // Firestore Lite avoids persistent caches and listeners. Only share bundles reach this function.
   const { getFirestore, doc, setDoc, serverTimestamp } = await import('firebase/firestore/lite');
+  const user = getAuth(app).currentUser;
+  if (expectedUid !== undefined && user?.uid !== expectedUid) throw new Error('SAVE_ACCOUNT_CHANGED');
+  if (!user) throw new Error('SIGN_IN_REQUIRED');
   const latest = doc(getFirestore(app), 'users', user.uid, 'bundles', 'latest');
   await setDoc(latest, { ...safe, ownerId: user.uid, createdAt: serverTimestamp() });
   return { simulated: false, id: latest.id };
