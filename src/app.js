@@ -215,7 +215,7 @@ export async function action(name) {
     catch (error) {
       if (error?.message === 'SAVE_ACCOUNT_CHANGED') {
         signedInUid = null; state.signedIn = false; state.notice = 'saveAccountChanged';
-      } else state.notice = 'cloudError';
+      } else state.notice = error?.message === 'SIGN_IN_REQUIRED' ? 'authHelp' : 'cloudError';
     } finally { state.work = ''; }
   } else if (name === 'sign-in' || name === 'sign-out') {
     state.work = name === 'sign-in' ? 'signIn' : 'signOut'; refresh();

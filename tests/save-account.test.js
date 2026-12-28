@@ -76,5 +76,20 @@ test('Saving after an account switch requires signing in again from CaseTwin', a
   assert.deepEqual(writes, [{ path: 'users/second-account/bundles/latest', ownerId: 'second-account' }]);
   const { signIn } = await import('../src/firebase.js');
   assert.equal((await signIn()).signedIn, true);
+
+  await t.test('Returning to the same account in another tab lets the agent retry the save', async () => {
+    globalThis.testCurrentUser = null;
+    await action('save');
+    assert.equal(writes.length, 1);
+    const signedOutNotice = document.querySelector('.toast').textContent;
+
+    globalThis.testCurrentUser = { uid: 'second-account' };
+    await action('save');
+    assert.equal(writes.length, 2);
+    assert.deepEqual(writes.at(-1), {
+      path: 'users/second-account/bundles/latest', ownerId: 'second-account'
+    });
+    assert.match(signedOutNotice, /Google sign-in is required/i);
+  });
   assert.equal(fetch.mock.callCount(), 0);
 });
