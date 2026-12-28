@@ -38,8 +38,8 @@ export async function saveBundle(bundle, expectedUid) {
   // Firestore Lite avoids persistent caches and listeners. Only share bundles reach this function.
   const { getFirestore, doc, setDoc, serverTimestamp } = await import('firebase/firestore/lite');
   const user = getAuth(app).currentUser;
-  if (expectedUid !== undefined && user?.uid !== expectedUid) throw new Error('SAVE_ACCOUNT_CHANGED');
   if (!user) throw new Error('SIGN_IN_REQUIRED');
+  if (expectedUid !== undefined && user.uid !== expectedUid) throw new Error('SAVE_ACCOUNT_CHANGED');
   const latest = doc(getFirestore(app), 'users', user.uid, 'bundles', 'latest');
   await setDoc(latest, { ...safe, ownerId: user.uid, createdAt: serverTimestamp() });
   return { simulated: false, id: latest.id };
