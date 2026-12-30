@@ -36,6 +36,8 @@ test('An export from the Vite dev server with the runner config loader works in 
   await importServedModule(server, '/@vite/env');
   const { default: browserCore } = await importServedModule(server, '/src/core.js');
   const bundle = { ...demoBundle(), importerCode: browserCore.importerCode() };
+  // MCP also accepts legacy exports. New downloads must use the current importer.
+  assert.equal(bundle.importerCode, demoBundle().importerCode);
   const bundlePath = join(directory, 'casetwin-share-bundle.json');
   await writeFile(bundlePath, JSON.stringify(bundle));
 

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, writeFile, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { callTool } from '../mcp/tools.js';
@@ -26,6 +26,45 @@ test('MCP reads an approved local bundle and returns only configured file locati
     const repro = await callTool('get_repro', { demo: false, bundlePath: path });
     assert.equal(repro.approved, true); assert.equal(repro.filename, 'repro-synthetic.csv');
   } finally { await rm(directory, { recursive: true }); }
+});
+test('MCP reads an approved r17 export from the previous Vite runner build', async t => {
+  const directory = await mkdtemp(join(tmpdir(), 'casetwin-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const bundlePath = join(directory, 'bundle.json');
+  const bundle = demoBundle();
+  // The complete diff of importerCode in a 77a3353467 --configLoader runner download.
+  const lines = bundle.importerCode.split(/\r?\n/);
+  for (const line of [18, 29, 42, 45, 49, 54, 56]) lines[line - 1] += ';';
+  const options = { demo: false, bundlePath };
+  const write = importerCode => writeFile(bundlePath, JSON.stringify({ ...bundle, importerCode }));
+  await write(lines.join('\n'));
+  assert.deepEqual(await callTool('get_validation_report', options), {
+    fingerprint: bundle.fingerprint, validation: bundle.validation
+  });
+  await write(lines.join('\n').replace('r17', 'r18'));
+  await assert.rejects(callTool('get_validation_report', options), /UNTRUSTED_IMPORTER/);
+  lines[17] = lines[17].slice(0, -1);
+  await write(lines.join('\n'));
+  await assert.rejects(callTool('get_repro', options), /UNTRUSTED_IMPORTER/);
+});
+test('MCP reads an approved export from a checkout with different line endings', async t => {
+  const directory = await mkdtemp(join(tmpdir(), 'casetwin-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const bundlePath = join(directory, 'bundle.json');
+  const bundle = demoBundle();
+  const source = await readFile(new URL('../src/core.js', import.meta.url), 'utf8');
+  const other = source.replace(/\r?\n/g, source.includes('\r\n') ? '\n' : '\r\n');
+  const { default: core } = await import(`data:text/javascript,${encodeURIComponent(other)}`);
+  bundle.importerCode = core.importerCode();
+  assert.notEqual(bundle.importerCode, demoBundle().importerCode);
+  await writeFile(bundlePath, JSON.stringify(bundle));
+  const options = { demo: false, bundlePath };
+  assert.deepEqual(await callTool('get_repro', options), {
+    filename: 'repro-synthetic.csv', ...bundle.synthetic, approved: true
+  });
+  bundle.importerCode += '\n// edited';
+  await writeFile(bundlePath, JSON.stringify(bundle));
+  await assert.rejects(callTool('prepare_repro', options), /UNTRUSTED_IMPORTER/);
 });
 test('MCP refuses unapproved bundles private fields and forged customer CSV', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'casetwin-'));

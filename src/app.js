@@ -1,15 +1,17 @@
 import C from './core.js';
 import { config } from './config.js';
 import { translate } from './i18n.js';
-import { candidateOutcome, localSummary } from './inference-policy.js';
+import { candidateOutcome, LocalInferenceError, localSummary } from './inference-policy.js';
 import { createShareBundle, createCloudPayload, demoReport, syntheticRowLabel } from './sharing.js';
 import { renderReportText } from './report-text.js';
 
 const sample = C.makeSample();
 export const state = { lang: 'en', source: sample, filename: 'fictional-demo.csv', original: C.validate(sample), synthetic: null, syntheticReport: null, condition: '', view: 'main', approved: false, cloudApproved: false, report: null, candidates: [], aiStatus: 'idle', aiReason: null, inferenceSource: null, progress: null, notice: '', work: '', signedIn: false };
-let revision = 0, aiRevision = 0, fileRevision = 0;
+let revision = 0, fileRevision = 0;
+let analysis;
 let firstLocalCall = true;
 let signedInUid = null;
+let approvedAt;
 const t = key => translate(state.lang, key);
 export const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
 const icon = name => `<svg class="icon" aria-hidden="true"><use href="#i-${name}"></use></svg>`;
@@ -105,7 +107,7 @@ export function render() {
   ${state.lang === 'ja' ? `<aside class="guide">${t('guide')}</aside>` : ''}
   <main class="shell"><div class="page-heading"><div><div class="eyebrow">${review ? 'REVIEW / HANDOFF' : t('step')}</div><h1 tabindex="-1">${t(review ? 'reviewHeadline' : 'headline')}</h1><p class="subheading">${t(review ? 'reviewSubheading' : 'subheading')}</p></div></div>
   <div class="environment"><div class="boundary"><span>${icon('laptop')}<strong>LOCAL</strong> · ${t('localBoundary')}</span><span>${icon('cloud')}<strong>CLOUD</strong> · ${t('cloudBoundary')}</span></div></div>
-  ${state.work || (state.notice && !['sameFailure', 'mismatchDetail'].includes(state.notice)) ? `<div class="toast ${['tooLarge', 'readError', 'cloudError', 'modelOutputLimit'].includes(state.notice) ? 'error' : ''}" role="status">${esc(t(state.work || state.notice))}</div>` : ''}
+  ${state.work || (state.notice && !['sameFailure', 'mismatchDetail'].includes(state.notice)) ? `<div class="toast ${['tooLarge', 'readError', 'cloudError', 'modelOutputLimit', 'rewriteTimeout'].includes(state.notice) ? 'error' : ''}" role="status">${esc(t(state.work || state.notice))}</div>` : ''}
   <div class="workspace ${review ? 'review-grid' : 'evidence-grid'}"><div class="side-stack">${originalPanel()}${review ? validationPanel() : candidatesPanel()}</div>${review ? fingerprintPanel() : `<div class="evidence-center">${fingerprintPanel()}${actions()}</div>`}<div class="side-stack">${syntheticPanel()}${review ? '' : generatorPanel()}</div></div>${review ? transfer() + reviewActions() : ''}</main><footer class="footer"><span>${icon('lock')}${t('privacyFooter')}</span><span>${t('scopeFooter')}</span><a href="/THIRD_PARTY_NOTICES.txt">Third-party notices</a></footer>`;
   if (review && state.report) renderReportText(document.querySelector('.report-text'), state.report.text);
 }
@@ -118,14 +120,20 @@ function invalidate() {
   state.synthetic = null; state.syntheticReport = null; state.report = null;
   state.approved = false; state.cloudApproved = false; state.view = 'main';
 }
+function stopAnalysis() {
+  if (!analysis) return;
+  analysis.abort();
+  analysis = null;
+  state.aiStatus = 'manual'; state.progress = null;
+}
 function resetSource() {
-  invalidate(); aiRevision++;
+  invalidate(); stopAnalysis();
   state.source = null; state.original = null; state.filename = ''; state.condition = '';
   state.candidates = []; state.aiStatus = 'idle'; state.aiReason = null; state.inferenceSource = null; state.progress = null;
 }
 function approvedBundle() {
   if (state.view !== 'review' || !state.report) throw new Error('HANDOFF_NOT_APPROVED');
-  return createShareBundle({ originalReport: state.original, synthetic: state.synthetic, approved: state.approved, report: state.report });
+  return createShareBundle({ originalReport: state.original, synthetic: state.synthetic, approved: state.approved, report: state.report, createdAt: approvedAt });
 }
 let dialogFocus;
 function openSettings() {
@@ -151,26 +159,29 @@ export async function action(name) {
   if (name === 'sample') {
     fileRevision++; resetSource(); state.source = C.makeSample(); state.filename = 'fictional-demo.csv'; state.original = C.validate(state.source); state.notice = 'loaded';
   } else if (name === 'manual') {
-    aiRevision++; state.aiStatus = 'manual'; state.aiReason = null; state.candidates = []; state.inferenceSource = null; state.notice = '';
+    stopAnalysis(); state.aiStatus = 'manual'; state.aiReason = null; state.candidates = []; state.inferenceSource = null; state.notice = '';
   } else if (name === 'analyze') {
     if (!state.source || ['preparing', 'analyzing'].includes(state.aiStatus)) return;
-    const token = ++aiRevision;
+    const token = new AbortController();
+    analysis = token;
     state.aiStatus = firstLocalCall ? 'preparing' : 'analyzing'; state.aiReason = null; state.progress = null; refresh();
     const summary = localSummary(state.source, state.original);
     const outcome = await candidateOutcome(async (_feature, input, signal) => {
       const { inferCandidates } = await import('./ai.js');
       return inferCandidates(input, progress => {
-        if (token === aiRevision && !signal.aborted) { state.progress = Math.round(progress * 100); render(); }
+        if (token === analysis && !signal.aborted) { state.progress = Math.round(progress * 100); render(); }
       }, signal);
-    }, summary);
-    if (token !== aiRevision) return;
+    }, summary, undefined, token);
+    // The user's newer action owns focus after it cancels the analysis.
+    if (token !== analysis) return false;
+    analysis = null;
     firstLocalCall = outcome.status !== 'ready';
     state.aiStatus = outcome.status; state.aiReason = outcome.reason ?? null; state.candidates = outcome.candidates; state.inferenceSource = outcome.inferenceSource;
     if (outcome.status === 'ready') { invalidate(); state.condition = outcome.candidates[0].condition; }
     state.notice = outcome.status === 'ready' ? 'ready' : '';
   } else if (name === 'generate') {
     if (!state.source || !state.condition) return;
-    aiRevision++; if (['preparing', 'analyzing'].includes(state.aiStatus)) state.aiStatus = 'manual';
+    stopAnalysis();
     invalidate(); state.synthetic = C.generateSynthetic(state.source, state.condition); state.original = C.validate(state.source); state.syntheticReport = C.validate(state.synthetic.data); state.notice = matched() ? 'sameFailure' : 'mismatchDetail';
   } else if (name === 'rerun') {
     if (!state.source || !state.synthetic) return;
@@ -178,7 +189,7 @@ export async function action(name) {
   } else if (name === 'review') {
     if (!matched()) return;
     // An analysis still running would replace the data under review when it finished.
-    aiRevision++; if (['preparing', 'analyzing'].includes(state.aiStatus)) state.aiStatus = 'manual';
+    stopAnalysis();
     state.view = 'review'; state.approved = false; state.cloudApproved = false; state.notice = '';
     if (config.demo && !state.report) state.report = demoReport(state.synthetic, state.lang);
   } else if (name === 'back') {
@@ -198,7 +209,8 @@ export async function action(name) {
       const report = drafting ? await draftReport(state.synthetic, language) : await rewriteReport(state.report, language);
       if (token === revision) { state.report = report; state.notice = 'draftChanged'; }
     } catch (error) {
-      if (error?.message === 'MODEL_OUTPUT_LIMIT') state.notice = 'modelOutputLimit';
+      if (!drafting && error instanceof LocalInferenceError && error.reason === 'timeout') state.notice = 'rewriteTimeout';
+      else if (error?.message === 'MODEL_OUTPUT_LIMIT') state.notice = 'modelOutputLimit';
       else state.notice = drafting && error?.message === 'CLOUD_DRAFT_LIMIT' ? 'cloudDraftLimit' : 'cloudError';
     }
     finally { state.work = ''; }
@@ -248,17 +260,20 @@ document.addEventListener('click', event => {
   const target = event.target.closest('[data-action]');
   if (!target || target.disabled) return;
   const name = target.dataset.action;
-  action(name).then(() => {
+  action(name).then(completed => {
+    if (completed === false) return;
     if (!['settings', 'preview', 'close-settings', 'close-bundle', 'review', 'back'].includes(name)) document.querySelector(`[data-action="${name}"]`)?.focus();
   }).catch(() => { state.notice = 'cloudError'; state.work = ''; refresh(); });
 });
 document.addEventListener('change', event => {
   if (event.target.id === 'csv-file') { void loadFile(event.target.files[0]); }
   else if (event.target.id === 'condition') {
-    aiRevision++; if (['preparing', 'analyzing'].includes(state.aiStatus)) state.aiStatus = 'manual';
+    stopAnalysis();
     state.condition = event.target.value; invalidate(); state.notice = 'changed'; refresh(); document.getElementById('condition')?.focus();
   } else if (event.target.id === 'approval') {
-    state.approved = event.target.checked && matched() && Boolean(state.report); render(); document.getElementById('approval')?.focus();
+    state.approved = event.target.checked && matched() && Boolean(state.report);
+    approvedAt = state.approved ? new Date().toISOString() : undefined;
+    render(); document.getElementById('approval')?.focus();
   } else if (event.target.id === 'cloud-approval') {
     state.cloudApproved = event.target.checked; render(); document.getElementById('cloud-approval')?.focus();
   }
