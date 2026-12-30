@@ -65,18 +65,24 @@ function firstJsonObject(text) {
   }
 }
 
-export async function candidateOutcome(infer, summary, timeoutMs = 60_000) {
-  const controller = new AbortController();
-  let timer;
+// Stop waiting for a result without detaching an active inference from the serial queue.
+export async function waitForResult(result, signal) {
+  if (!signal) return result;
+  let abort;
+  const cancelled = new Promise((_, reject) => {
+    abort = () => reject(signal.reason);
+    if (signal.aborted) abort();
+    else signal.addEventListener('abort', abort, { once: true });
+  });
+  try { return await Promise.race([result, cancelled]); }
+  finally { signal.removeEventListener('abort', abort); }
+}
+
+export async function candidateOutcome(infer, summary, timeoutMs = 60_000, controller = new AbortController()) {
+  const { signal } = controller;
+  const timer = setTimeout(() => controller.abort(new LocalInferenceError('timeout')), timeoutMs);
   try {
-    const timeout = new Promise((_, reject) => {
-      timer = setTimeout(() => {
-        const error = new LocalInferenceError('timeout');
-        controller.abort(error);
-        reject(error);
-      }, timeoutMs);
-    });
-    const answer = await Promise.race([infer('candidates', summary, controller.signal), timeout]);
+    const answer = await waitForResult(infer('candidates', summary, signal), signal);
     if (answer?.inferenceSource !== 'on_device' || typeof answer.text !== 'string') throw new LocalInferenceError('invalid-answer');
     const parsed = firstJsonObject(answer.text);
     if (!Array.isArray(parsed?.candidates)) throw new LocalInferenceError('invalid-answer');
@@ -85,6 +91,7 @@ export async function candidateOutcome(infer, summary, timeoutMs = 60_000) {
       const condition = typeof item?.condition === 'string' && item.condition.trim().toLowerCase();
       const confidence = typeof item?.confidence === 'string' && item.confidence.trim().toLowerCase();
       if (!candidateConditions.includes(condition) || !candidateConfidences.includes(confidence)) continue;
+      if (candidates.some(entry => entry.condition === condition)) continue;
       candidates.push({ condition, confidence });
       if (candidates.length === candidateConditions.length) break;
     }

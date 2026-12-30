@@ -215,6 +215,7 @@ test('Installed browser SDK forwards the candidate schema to the on-device promp
   const { initializeApp, deleteApp } = await import('firebase/app');
   const app = initializeApp({ apiKey: 'test', projectId: 'test', appId: 'test' }, 'local-schema-test');
   const calls = [];
+  let destroyed = 0;
   const environment = deviceEnvironment(async options => { calls.push(['availability', options]); return 'available'; });
   environment.window.LanguageModel.create = async options => {
     calls.push(['create', options]);
@@ -224,7 +225,7 @@ test('Installed browser SDK forwards the candidate schema to the on-device promp
         assert.equal(messages[0].content[0].value, 'test');
         return '{"candidates":[{"condition":"duplicate","confidence":"likely"}]}';
       },
-      destroy() {}
+      destroy() { destroyed++; }
     };
   };
   globalThis.window = environment.window;
@@ -242,6 +243,16 @@ test('Installed browser SDK forwards the candidate schema to the on-device promp
     for (const [name, options] of calls) {
       if (name !== 'prompt') assert.deepEqual(options, expectedCreateOptions);
     }
+
+    const firstRequest = new AbortController();
+    const nextRequest = new AbortController();
+    await run('candidates', 'test', undefined, firstRequest.signal);
+    firstRequest.abort();
+    await run('candidates', 'test', undefined, nextRequest.signal);
+    const candidatePrompts = calls.filter(([name, options]) => name === 'prompt' && options);
+    assert.equal(candidatePrompts.at(-2)[1].signal, firstRequest.signal);
+    assert.equal(candidatePrompts.at(-1)[1].signal, nextRequest.signal);
+    assert.equal(destroyed, 2);
     assert.equal(fetch.mock.callCount(), 0);
   } finally {
     delete globalThis.window;
@@ -255,4 +266,16 @@ test('Demo runner never attempts real draft or rewrite inference', async () => {
   await assert.rejects(run('draft', 'test'), /DEMO_CLOUD_DISABLED/);
   await assert.rejects(run('rewrite', 'test'), /DEMO_CLOUD_DISABLED/);
   assert.equal(loaded, false);
+});
+
+test('Repeated suggestions keep the first valid rank and leave room for other conditions', async () => {
+  const ranked = ['duplicate', 'newline', 'encoding', 'missing'].map(condition => ({ condition, confidence: 'possible' }));
+  const repeated = { condition: ' DUPLICATE ', confidence: 'unlikely' };
+  for (const [candidates, expected] of [
+    [[ranked[0], repeated], [ranked[0]]],
+    [[ranked[0], repeated, ...ranked.slice(1)], ranked]
+  ]) {
+    const answer = { text: JSON.stringify({ candidates }), inferenceSource: 'on_device' };
+    assert.deepEqual((await candidateOutcome(async () => answer, {})).candidates, expected);
+  }
 });

@@ -116,3 +116,26 @@ test('Demo draft regeneration follows the selected language without cloud consen
   assert.equal(document.querySelector('.report-text').lang, 'ja');
   assert.equal(document.querySelector('[data-action="draft"]'), null);
 });
+
+test('The approved JSON stays identical from preview through download until reapproval', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2026, 0, 1) });
+  const downloads = [];
+  t.mock.method(URL, 'createObjectURL', blob => { downloads.push(blob); return 'blob:test'; });
+  t.mock.method(URL, 'revokeObjectURL', () => {});
+  t.mock.method(dom.window.HTMLAnchorElement.prototype, 'click', () => {});
+  await action('sample'); change('condition', 'duplicate');
+  await action('generate'); await action('review');
+  change('approval', undefined, true);
+  await action('preview');
+  const preview = dom.window.document.getElementById('bundle-json').value;
+  await action('close-bundle');
+  t.mock.timers.tick(1000);
+  await action('export');
+  assert.equal(downloads.length, 1);
+  assert.equal(await downloads[0].text(), preview);
+  change('approval', undefined, false);
+  change('approval', undefined, true);
+  await action('export');
+  assert.equal(downloads.length, 2);
+  assert.notEqual(JSON.parse(await downloads[1].text()).createdAt, JSON.parse(preview).createdAt);
+});
